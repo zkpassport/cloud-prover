@@ -4,10 +4,6 @@ import * as fs from "fs"
 import * as os from "os"
 import * as path from "path"
 import { Request, Response } from "express"
-import {
-  executeCircuit as executeCircuitV5_0_0,
-  compressWitness as compressWitnessV5_0_0,
-} from "@aztec/noir-acvm_js-5.0.0"
 // The bb 6 circuits are compiled with Noir 1.0.0, so Noir's own acvm_js executes them
 import {
   executeCircuit as executeCircuitV6_0_0,
@@ -21,7 +17,6 @@ import { CircuitManifest, PackagedCircuit } from "@zkpassport/utils"
 // Defaults match the Dockerfile layout. To add a version (e.g. v7), add an entry
 // here, an acvm_js import, and a branch in executeCircuit/compressWitness below.
 const BB_VERSIONS: Record<string, string> = {
-  "5.0.0": process.env.BB_BIN_V5_0_0 ?? "bb_v5.0.0",
   "6.0.0": process.env.BB_BIN_V6_0_0 ?? "bb_v6.0.0",
 }
 
@@ -37,9 +32,7 @@ const execFileAsync = promisify(execFile)
 const writeFileAsync = promisify(fs.writeFile)
 
 const executeCircuit = (bb_version: string) => {
-  if (bb_version === "5.0.0") {
-    return executeCircuitV5_0_0
-  } else if (bb_version === "6.0.0") {
+  if (bb_version === "6.0.0") {
     return executeCircuitV6_0_0
   } else {
     throw new Error(`Unsupported bb version: ${bb_version}`)
@@ -47,9 +40,7 @@ const executeCircuit = (bb_version: string) => {
 }
 
 const compressWitness = (bb_version: string) => {
-  if (bb_version === "5.0.0") {
-    return compressWitnessV5_0_0
-  } else if (bb_version === "6.0.0") {
+  if (bb_version === "6.0.0") {
     return compressWitnessV6_0_0
   } else {
     throw new Error(`Unsupported bb version: ${bb_version}`)
