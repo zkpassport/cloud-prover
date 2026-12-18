@@ -17,10 +17,11 @@ registry).
 ## Architecture
 
 - **Compute:** GKE Standard cluster `cloud-prover` in `us-central1-a`, project `zkpassport-cloud-prover`.
-  A small on-demand **system** node pool plus a **spot `t2d-standard-16`** pool (16 vCPU / 64 GB) that
-  runs the prover — one proof per node, ~84 s per large EVM outer proof. The prover pod requests
-  ~14 vCPU / 16 GiB (measured peak ~11 GiB RAM, ~7 cores avg with bursts to all 16). Cluster
-  autoscaler scales the spot pool (`min 1` warm node → `max 6`) as proof pods queue.
+  A small on-demand **system** node pool, one on-demand **`c4d-highcpu-16`** prover node (16 vCPU /
+  30 GB) that is always up, and two **spot** burst pools (`c4-highcpu-16`, `t2d-standard-16`). One
+  proof per node: ~10 s per 4-subproof EVM outer proof on the on-demand node, ~12 s and ~14 s on the
+  spot ones. The prover pod requests ~14 vCPU / 16 GiB (measured peak ~9 GiB RAM for a 6-subproof
+  outer proof). Cluster autoscaler adds a spot node per pool (`min 0` → `max 1`) as proof pods queue.
 - **Networking:** GCE Ingress with a Google-managed TLS cert on a static IP; backend timeout 600 s
   (proofs run ~84 s).
 - **Image registry:** Artifact Registry `us-central1-docker.pkg.dev/zkpassport-cloud-prover/cloud-prover`.
