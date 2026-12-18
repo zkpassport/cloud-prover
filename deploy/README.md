@@ -1,8 +1,9 @@
 # Deploying the cloud prover (GKE)
 
 The prover runs on **GKE Standard** in project `zkpassport-cloud-prover` (`us-central1-a`):
-a small on-demand **system** node pool plus a **spot `t2d-standard-16`** pool that runs the
-prover (16 vCPU / 64 GB, ~84s per large EVM outer proof, one proof per node).
+a small on-demand **system** node pool, one on-demand **`c4d-highcpu-16`** prover node that is
+always up (16 vCPU / 30 GB, ~10s per 4-subproof EVM outer proof, one proof per node), and two
+**spot** burst pools (`c4-highcpu-16`, `t2d-standard-16`).
 
 - `terraform/` — cluster, node pools, static ingress IP, deployer IAM.
 - `k8s/base/` — Deployment, Services, HPA, BackendConfig (600s timeout), ManagedCertificate, Ingress.
@@ -68,9 +69,14 @@ No Prometheus — observability is via the **standard Google Cloud console**:
 
 ## Notes / known limitations
 
-- **Spot eviction**: a reclaimed node kills the in-flight proof; the client must retry.
+- **Spot eviction**: a reclaimed burst node kills the in-flight proof; the client must retry.
+  The on-demand prover node is never reclaimed.
+- **Quota**: the project has 24 CPUs per VM family per region, which fits one 16 vCPU node. Each
+  prover pool is therefore of a family of its own and holds one node. More nodes per pool need a
+  quota increase first.
   `terminationGracePeriodSeconds: 120` lets a near-complete proof finish on graceful drains.
 - **Scaling signal**: HPA scales on CPU (60%), a coarse proxy for "a proof is running". True
   one-proof-per-pod admission would need an app-level concurrency gate or a custom request-count metric.
-- **Cost (spot, us-central1, approx)**: warm baseline ≈ system `e2-medium` (~$24/mo) +
-  one `t2d-standard-16` spot node (~$131/mo). Additional spot nodes only while bursting.
+- **Cost (us-central1, approx, Dec 2026)**: warm baseline ≈ system `e2-medium` (~$24/mo) +
+  one on-demand `c4d-highcpu-16` node (~$464/mo, ~$292/mo with a 1-year commitment). Spot nodes
+  only while bursting.

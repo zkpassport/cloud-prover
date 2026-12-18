@@ -19,24 +19,42 @@ variable "cluster_name" {
   default = "cloud-prover"
 }
 
-# --- Prover (spot) node pool ---------------------------------------------
+# --- Prover node pools (one on-demand node, spot for bursts) -------------
 
 variable "prover_machine_type" {
   type        = string
+  default     = "c4d-highcpu-16"
+  description = "The on-demand prover node. 16 vCPU / 30 GB; ~10s per 4-subproof EVM outer proof."
+}
+
+variable "prover_disk_type" {
+  type        = string
+  default     = "hyperdisk-balanced"
+  description = "Boot disk type of the C4D and C4 nodes, which take Hyperdisk only."
+}
+
+variable "prover_spot_c4_machine_type" {
+  type        = string
+  default     = "c4-highcpu-16"
+  description = "First spot burst pool. 16 vCPU / 32 GB; ~12s per 4-subproof EVM outer proof."
+}
+
+variable "prover_spot_machine_type" {
+  type        = string
   default     = "t2d-standard-16"
-  description = "16 vCPU / 64 GB. One proof per node; ~84s per large EVM outer proof."
+  description = "Second spot burst pool. 16 vCPU / 64 GB; ~14s per 4-subproof EVM outer proof."
 }
 
 variable "prover_min_nodes" {
   type        = number
-  default     = 1
-  description = "Warm capacity. 1 = always one spot node ready (no cold start)."
+  default     = 0
+  description = "Spot nodes kept per burst pool when idle. The on-demand prover node is the warm capacity."
 }
 
 variable "prover_max_nodes" {
   type        = number
-  default     = 6
-  description = "Burst ceiling. Cluster autoscaler adds spot nodes as pending proof pods appear."
+  default     = 1
+  description = "Burst ceiling per spot pool. The quota of 24 CPUs per VM family fits one 16 vCPU node."
 }
 
 # --- System node pool (small, on-demand) ---------------------------------

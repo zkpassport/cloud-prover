@@ -16,9 +16,17 @@ spec:
       labels:
         app: cloud-prover
     spec:
-      # Run only on the spot prover pool (tainted in Terraform).
+      # Run only on the prover pools (tainted in Terraform), on the on-demand node first.
       nodeSelector:
         pool: prover
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: cloud.google.com/gke-spot
+                    operator: DoesNotExist
       tolerations:
         - key: dedicated
           operator: Equal
@@ -41,13 +49,13 @@ spec:
             - name: PORT
               value: "3000"
           resources:
-            # ~14 vCPU request guarantees one proof per t2d-standard-16 node.
+            # ~14 vCPU request guarantees one proof per 16 vCPU node.
             # No CPU limit: let bb burst across all cores. Measured peak RAM ~11 GiB.
             requests:
               cpu: "14"
               memory: 16Gi
             limits:
-              memory: 32Gi
+              memory: 24Gi
           readinessProbe:
             httpGet:
               path: /
