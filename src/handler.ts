@@ -1,4 +1,4 @@
-import { exec } from "child_process"
+import { exec, execFile } from "child_process"
 import { promisify } from "util"
 import * as fs from "fs"
 import * as os from "os"
@@ -25,7 +25,15 @@ const BB_VERSIONS: Record<string, string> = {
   "6.0.0": process.env.BB_BIN_V6_0_0 ?? "bb_v6.0.0",
 }
 
+// Noir's native executor per bb version, which solves a witness faster than acvm_js does
+const NOIR_EXECUTE_VERSIONS: Record<string, string> = {
+  "6.0.0": process.env.NOIR_EXECUTE_BIN_V1_0_0 ?? "noir-execute_v1.0.0",
+}
+// noir-execute requires an artifact's debug symbols: these are the symbols of no functions
+const EMPTY_DEBUG_SYMBOLS = "q1ZKSU0qTY/PzEvLL1ayUoiOrQUA"
+
 const execAsync = promisify(exec)
+const execFileAsync = promisify(execFile)
 const writeFileAsync = promisify(fs.writeFile)
 
 const executeCircuit = (bb_version: string) => {
@@ -70,19 +78,93 @@ async function getRegisteredCircuit(
     return undefined
   }
 
+  const packagedCircuit = await fetchPackagedCircuit(circuitRoot, circuitName)
+  return packagedCircuit.vkey == vkey ? packagedCircuit : undefined
+}
+
+const packagedCircuits = new Map<string, Promise<PackagedCircuit>>()
+
+/**
+ * Fetches a circuit from the registry. A circuit registry root fixes its circuits, so the circuits
+ * of a given root are fetched once and kept
+ */
+function fetchPackagedCircuit(circuitRoot: string, circuitName: string): Promise<PackagedCircuit> {
+  const key = `${circuitRoot}:${circuitName}`
+  const cached = circuitRoot ? packagedCircuits.get(key) : undefined
+  if (cached) {
+    return cached
+  }
   const client = new RegistryClient({
     chainId: 11155111,
   })
-  const manifest: CircuitManifest = await client.getCircuitManifest(circuitRoot)
-  const packagedCircuit: PackagedCircuit = await client.getPackagedCircuit(circuitName, manifest, {
-    validate: false,
-  })
-  return packagedCircuit.vkey == vkey ? packagedCircuit : undefined
+  const fetched = client
+    .getCircuitManifest(circuitRoot)
+    .then((manifest: CircuitManifest) =>
+      client.getPackagedCircuit(circuitName, manifest, { validate: false }),
+    )
+  if (circuitRoot) {
+    packagedCircuits.set(key, fetched)
+    fetched.catch(() => packagedCircuits.delete(key))
+  }
+  return fetched
+}
+
+/**
+ * Solves the witness with Noir's native executor into `witness.gz` in `dir`
+ * @returns False if the bb version has no native executor or it failed, for acvm_js to solve it
+ */
+async function solveWitnessNatively(
+  bbVersion: string,
+  circuit: { abi: unknown; bytecode: string },
+  inputs: unknown,
+  dir: string,
+): Promise<boolean> {
+  const noirExecute = NOIR_EXECUTE_VERSIONS[bbVersion]
+  if (!noirExecute) {
+    return false
+  }
+  const artifactPath = path.join(dir, "artifact.json")
+  const inputsPath = path.join(dir, "inputs.json")
+  try {
+    await writeFileAsync(
+      artifactPath,
+      JSON.stringify({
+        noir_version: "",
+        hash: "0",
+        abi: circuit.abi,
+        bytecode: circuit.bytecode,
+        debug_symbols: EMPTY_DEBUG_SYMBOLS,
+        file_map: {},
+      }),
+    )
+    await writeFileAsync(inputsPath, JSON.stringify(inputs))
+    await execFileAsync(noirExecute, [
+      "execute",
+      "--artifact-path",
+      artifactPath,
+      "--prover-file",
+      inputsPath,
+      "--output-dir",
+      dir,
+      "--witness-name",
+      "witness",
+    ])
+    return true
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        event: "native_witness_failed",
+        error: error instanceof Error ? error.message : "Unknown error",
+      }),
+    )
+    return false
+  }
 }
 
 export async function handleRequest(req: Request, res: Response) {
   let tempDir: string | undefined
   let witnessGenMs: number | null = null
+  let witnessSolver: string | null = null
   const reqStart = Date.now()
   try {
     if (!req.body) {
@@ -120,11 +202,6 @@ export async function handleRequest(req: Request, res: Response) {
         error: "Either witness or inputs field required",
       })
     }
-    if (!circuit) {
-      return res.status(400).send({
-        error: "Missing circuit field in request body",
-      })
-    }
     if (!vkey) {
       return res.status(400).send({
         error: "Missing vkey field in request body",
@@ -136,6 +213,7 @@ export async function handleRequest(req: Request, res: Response) {
         error: "Unsupported circuit",
       })
     }
+    circuit ??= registeredCircuit
 
     const mappedPath = BB_VERSIONS[bb_version as keyof typeof BB_VERSIONS]
     if (!mappedPath) {
@@ -177,20 +255,24 @@ export async function handleRequest(req: Request, res: Response) {
     // Otherwise generate witness from inputs
     else {
       const witnessGenStart = Date.now()
-      // Generate witness map from the inputs and the circuit parameters (from the abi)
-      const witnessMap = generateWitnessMap(inputs, circuit.abi.parameters)
-      // Execute the circuit with the witness map
-      const executionResult = await executeCircuit(bb_version)(
-        Buffer.from(circuit.bytecode, "base64"),
-        witnessMap,
-        async (foreignCall) => {
-          return []
-        },
-      )
-      // Compress the witness
-      const witnessBytes = await compressWitness(bb_version)(executionResult)
-      // Write the witness to a file
-      await writeFileAsync(witnessPath, witnessBytes)
+      const solvedNatively = await solveWitnessNatively(bb_version, circuit, inputs, tempDir)
+      witnessSolver = solvedNatively ? "native" : "acvm_js"
+      if (!solvedNatively) {
+        // Generate witness map from the inputs and the circuit parameters (from the abi)
+        const witnessMap = generateWitnessMap(inputs, circuit.abi.parameters)
+        // Execute the circuit with the witness map
+        const executionResult = await executeCircuit(bb_version)(
+          Buffer.from(circuit.bytecode, "base64"),
+          witnessMap,
+          async (foreignCall) => {
+            return []
+          },
+        )
+        // Compress the witness
+        const witnessBytes = await compressWitness(bb_version)(executionResult)
+        // Write the witness to a file
+        await writeFileAsync(witnessPath, witnessBytes)
+      }
       witnessGenMs = Date.now() - witnessGenStart
     }
 
@@ -232,6 +314,7 @@ export async function handleRequest(req: Request, res: Response) {
         evm,
         disable_zk,
         witness_source: witness ? "provided" : "generated",
+        witness_solver: witnessSolver,
         witness_gen_ms: witnessGenMs,
         bb_prove_ms: bbProveMs,
         total_ms: Date.now() - reqStart,

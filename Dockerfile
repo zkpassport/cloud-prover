@@ -19,6 +19,12 @@ RUN curl -fsSL "https://github.com/AztecProtocol/aztec-packages/releases/downloa
     mv /tmp/bb /usr/bin/bb_v6.0.0 && \
     rm /tmp/bb.tar.gz
 
+ARG NOIR_VERSION=1.0.0
+RUN curl -fsSL "https://github.com/noir-lang/noir/releases/download/v${NOIR_VERSION}/noir-x86_64-unknown-linux-gnu.tar.gz" -o /tmp/noir.tar.gz && \
+    mkdir /tmp/noir && tar -xzf /tmp/noir.tar.gz -C /tmp/noir && \
+    mv /tmp/noir/noir-execute /usr/bin/noir-execute_v1.0.0 && \
+    rm -r /tmp/noir /tmp/noir.tar.gz
+
 # Pre-download the CRS so the first proof doesn't pay the fetch.
 COPY scripts/download_bb_crs.sh /tmp/download_bb_crs.sh
 RUN mkdir -p /root/.bb-crs && cd /root/.bb-crs && bash /tmp/download_bb_crs.sh 23
