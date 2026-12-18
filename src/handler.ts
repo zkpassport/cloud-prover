@@ -27,6 +27,14 @@ const NOIR_EXECUTE_VERSIONS: Record<string, string> = {
 // noir-execute requires an artifact's debug symbols: these are the symbols of no functions
 const EMPTY_DEBUG_SYMBOLS = "q1ZKSU0qTY/PzEvLL1ayUoiOrQUA"
 
+const FIELD_MODULUS = 21888242871839275222246405745257275088548364400416034343698204186575808495617n
+
+// acvm_js reduces a value above the field modulus, which noir-execute rejects
+const reduceToField = (_: string, value: unknown) =>
+  typeof value === "string" && /^0x[0-9a-fA-F]{64}$/.test(value)
+    ? `0x${(BigInt(value) % FIELD_MODULUS).toString(16)}`
+    : value
+
 const execAsync = promisify(exec)
 const execFileAsync = promisify(execFile)
 const writeFileAsync = promisify(fs.writeFile)
@@ -128,7 +136,7 @@ async function solveWitnessNatively(
         file_map: {},
       }),
     )
-    await writeFileAsync(inputsPath, JSON.stringify(inputs))
+    await writeFileAsync(inputsPath, JSON.stringify(inputs, reduceToField))
     await execFileAsync(noirExecute, [
       "execute",
       "--artifact-path",
