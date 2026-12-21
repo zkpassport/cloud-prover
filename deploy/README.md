@@ -7,7 +7,7 @@ always up (16 vCPU / 30 GB, ~10s per 4-subproof EVM outer proof, one proof per n
 
 - `terraform/` — cluster, node pools, static ingress IP, deployer IAM.
 - `k8s/base/` — Deployment, Services, HPA, BackendConfig (600s timeout), ManagedCertificate, Ingress.
-- CI: `.github/workflows/deploy.yml` builds the image on Cloud Build and `kubectl apply -k`s the manifests.
+- CI: `.github/workflows/deploy.yml` applies the Terraform, builds the image on Cloud Build and `kubectl apply -k`s the manifests. It stops if the plan destroys or replaces a resource, unless run with `allow_destroy`. It cannot change IAM: apply a change to `iam.tf` by hand.
 
 ## One-time bootstrap
 
