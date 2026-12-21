@@ -3,6 +3,11 @@ name: Deploy to GKE
 # Manual only — trigger from the Actions tab (or `gh workflow run`).
 on:
   workflow_dispatch:
+    inputs:
+      allow_destroy:
+        description: Let Terraform destroy or replace resources
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -28,6 +33,24 @@ jobs:
           service_account: github-actions-deployer@zkpassport-cloud-prover.iam.gserviceaccount.com
 
       - uses: google-github-actions/setup-gcloud@v2
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Apply Terraform
+        working-directory: deploy/terraform
+        env:
+          ALLOW_DESTROY: ${{ inputs.allow_destroy }}
+        run: |
+          terraform init -input=false
+          terraform plan -input=false -out=tfplan
+          terraform show -no-color tfplan >> "$GITHUB_STEP_SUMMARY"
+          if [ "$ALLOW_DESTROY" != "true" ] && terraform show -json tfplan | jq -e 'any(.resource_changes[]?; .change.actions | index("delete"))' > /dev/null; then
+            echo "::error::The plan destroys or replaces resources. Run again with allow_destroy to apply it."
+            exit 1
+          fi
+          terraform apply -input=false tfplan
 
       # Build + push the image on a high-CPU Cloud Build machine (bb compiles from source).
       - name: Build image
