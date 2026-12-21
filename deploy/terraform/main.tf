@@ -13,6 +13,14 @@ resource "google_project_service" "compute" {
   disable_on_destroy = false
 }
 
+# Cloud Resource Manager API, which the deploy workflow's service account needs
+# to read the project's IAM policy and enabled APIs.
+resource "google_project_service" "cloudresourcemanager" {
+  project            = var.project_id
+  service            = "cloudresourcemanager.googleapis.com"
+  disable_on_destroy = false
+}
+
 # Global static IP for the ingress load balancer, so the DNS A record is stable
 # across redeploys. Referenced by the Ingress via the
 # `kubernetes.io/ingress.global-static-ip-name` annotation.
